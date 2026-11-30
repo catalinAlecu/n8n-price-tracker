@@ -1,0 +1,673 @@
+{
+  "name": "AI Price Tracker",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        512,
+        -256
+      ],
+      "id": "1fd74fcf-8e96-4179-8ae8-93d81556332c",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "products",
+        "returnAll": true,
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "active"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        704,
+        -112
+      ],
+      "id": "3933c377-58f6-4e0d-9e40-869e9bad1b54",
+      "name": "Get many rows",
+      "credentials": {
+        "supabaseApi": {
+          "id": "1QyaBxidIdME9ekt",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1168,
+        96
+      ],
+      "id": "34165da7-1937-4d09-bb60-eca970f0b8bc",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.firecrawl.dev/v2/scrape",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"url\": \"{{ $json.url }}\",\n  \"formats\": [\"markdown\"],\n  \"onlyMainContent\": true\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1536,
+        528
+      ],
+      "id": "b491e4c1-1a5e-45a8-a7c8-5b2bb26e5d1e",
+      "name": "HTTP Request",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "W5NLSQUZP4erhmSQ",
+          "name": "Header Auth account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.data.markdown.slice(0, 30000) }}",
+        "attributes": {
+          "attributes": [
+            {
+              "name": "price",
+              "type": "number",
+              "description": "Main selling price of the primary product as a pure number (e.g. 6399.99). Ignore monthly installments (rate lunare), crossed-out prices, bundles, or promoted products.",
+              "required": true
+            },
+            {
+              "name": "currency",
+              "description": "Currency code, e.g. RON, EUR. Convert Lei to RON.",
+              "required": true
+            },
+            {
+              "name": "in_stock",
+              "type": "boolean",
+              "description": "True if the main product is in stock (\"În stoc\"), false if out of stock."
+            },
+            {
+              "name": "laptop_model",
+              "description": "Name of the laptop e.g. Lenovo LOQ Essential 15ARP11",
+              "required": true
+            },
+            {
+              "name": "product_link",
+              "description": "Web URL of the product.",
+              "required": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [
+        -448,
+        352
+      ],
+      "id": "4d75a6c6-739f-4054-aa80-837c34e720dd",
+      "name": "Information Extractor"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        -448,
+        512
+      ],
+      "id": "55888748-30f3-4f5a-ae44-56a6fe969c63",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "mN3pFhIsgKOZ15Zz",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const product = $('Loop Over Items').item.json;\nconst extracted = $json.output;\n\nconst price = Number(extracted?.price);\nconst isValidPrice = !isNaN(price) && price > 0;\n\nreturn {\n  json: {\n    product_id: product.id,\n    product_name: product.name || extracted?.laptop_model,\n    url: product.url,\n    price: isValidPrice ? price : null,\n    currency: extracted?.currency || 'RON',\n    in_stock: Boolean(extracted?.in_stock),\n    is_valid: isValidPrice\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -128,
+        352
+      ],
+      "id": "55aa9be2-1556-4b1a-8628-1f03921081a0",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "tableId": "price_history",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "product_id",
+              "fieldValue": "={{ $json.product_id }}"
+            },
+            {
+              "fieldId": "price",
+              "fieldValue": "={{ $json.price }}"
+            },
+            {
+              "fieldId": "currency",
+              "fieldValue": "={{ $json.currency }}"
+            },
+            {
+              "fieldId": "in_stock",
+              "fieldValue": "={{ $json.in_stock }}"
+            },
+            {
+              "fieldId": "store_name",
+              "fieldValue": "={{ $json.url }}"
+            },
+            {
+              "fieldId": "price+diff",
+              "fieldValue": "={{ $json.diff }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        368,
+        352
+      ],
+      "id": "e6664a03-a900-466f-8604-56eaac73b233",
+      "name": "Create a row",
+      "credentials": {
+        "supabaseApi": {
+          "id": "1QyaBxidIdME9ekt",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "price_history",
+        "returnAll": true,
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "product_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.product_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        32,
+        352
+      ],
+      "id": "f7332bce-8b61-4284-9583-b9d06f6e65e8",
+      "name": "Get many rows1",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "1QyaBxidIdME9ekt",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const current = $('Code in JavaScript').first().json;\n\nconst history = $input.all()\n  .map(item => item.json)\n  .filter(row => row.price !== null && row.price !== undefined);\n\nhistory.sort((a, b) => new Date(b.checked_at) - new Date(a.checked_at));\n\nconst lastPrice = history.length > 0 ? Number(history[0].price) : null;\nconst newPrice = current.price;\n\nconst priceChanged = lastPrice !== null && newPrice !== null && newPrice !== lastPrice;\nconst diff = priceChanged ? Number((newPrice - lastPrice).toFixed(2)) : 0;\n\nreturn [{\n  json: {\n    ...current,\n    old_price: lastPrice,\n    price_changed: priceChanged,\n    diff: diff\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        352
+      ],
+      "id": "38f8840b-3220-4e5e-b881-cfcd68cc8527",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "199b0a7b-4eaf-4a18-a021-349986da4ecf",
+              "leftValue": "={{ $('Code in JavaScript1').item.json.price_changed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        544,
+        352
+      ],
+      "id": "dd902a35-4976-4e0e-aae0-97079eadad17",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Analyze the price change for this laptop:\n- Product: {{ $('Code in JavaScript1').first().json.product_name }}\n- Product ID: {{ $('Code in JavaScript1').first().json.product_id }}\n- Old Price: {{ $('Code in JavaScript1').first().json.old_price }} {{ $('Code in JavaScript1').first().json.currency }}\n- New Price: {{ $('Code in JavaScript1').first().json.price }} {{ $('Code in JavaScript1').first().json.currency }}\n- Difference: {{ $('Code in JavaScript1').first().json.diff }} {{ $('Code in JavaScript1').first().json.currency }}\n- Link: {{ $('Code in JavaScript1').first().json.url }}\n\nUse the Supabase tool to inspect the full price history for this product, then draft a concise alert email in English.",
+        "options": {
+          "systemMessage": "You are an expert laptop procurement analyst. Your goal is to prepare a concise Buying Decision Brief for the user.\n\nAvailable tools and how to use them:\n1. Use the Supabase tool to fetch the product's historical prices.\n2. Use the Calculator tool to compute the exact price difference (in RON and percentage) and compare the new price against the historical minimum and average.\n3. Use the Think tool BEFORE writing your final answer to critically review your own analysis: check for fake discounts (e.g., price raised recently then lowered), verify your math, and revise your recommendation if your first impression was flawed.\n\nStrict constraints & stopping rules:\n- If the historical data has fewer than 2 price records, do NOT invent a trend. Explicitly state \"Insufficient historical data\" and recommend waiting or manual verification.\n- Never fabricate prices, dates, or URLs. Only use data provided in the prompt or returned by tools.\n\nOutput formatting (strict):\n- Output clean HTML ready to go directly inside an email body.\n- Do NOT include a Subject line, <html>, <head>, or <body> tags.\n- Do NOT wrap the output in markdown code blocks (no ```html).\n- Use clean HTML tags (<p>, <ul>, <li>, <strong>, <a href=\"...\">View on eMAG</a>).\n- Include: Product Name, Verdict, Confidence Level (High / Medium / Low), Concrete Recommendation, Old Price, New Price, Exact Difference (RON and %), Brief Reasoning (referencing historical min/average), and the clickable product link.",
+          "maxIterations": 6
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        208,
+        16
+      ],
+      "id": "a9688639-fe7a-4e40-982d-10d74026a18c",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        208,
+        192
+      ],
+      "id": "d598489e-3ea5-4e36-a22f-7d6fceca3a47",
+      "name": "Google Gemini Chat Model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "mN3pFhIsgKOZ15Zz",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Retrieves the complete historical price records from the database for the current product.",
+        "operation": "getAll",
+        "tableId": "price_history",
+        "returnAll": true,
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "product_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Code in JavaScript1').first().json.product_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabaseTool",
+      "typeVersion": 1,
+      "position": [
+        352,
+        192
+      ],
+      "id": "ea4c1db3-b44a-49ad-97eb-4f3d58c530e0",
+      "name": "Get many rows in Supabase",
+      "credentials": {
+        "supabaseApi": {
+          "id": "1QyaBxidIdME9ekt",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.resend.com/emails",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "YOUR_API_TOKEN"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "from",
+              "value": "onboarding@resend.dev"
+            },
+            {
+              "name": "to",
+              "value": "email"
+            },
+            {
+              "name": "subject",
+              "value": "=Price Alert: {{ $('Code in JavaScript1').first().json.product_name }}"
+            },
+            {
+              "name": "html",
+              "value": "={{ $json.output }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        704,
+        80
+      ],
+      "id": "91f5d30a-fbe3-4f58-916b-dfd1bd4e22b2",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            },
+            {
+              "triggerAtHour": 21
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        240,
+        -128
+      ],
+      "id": "d71fa2fc-a86d-4fc4-b52e-1b135ff13668",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.toolThink",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        192
+      ],
+      "id": "b957ba5a-40e6-41a0-b6c6-527c96b36db1",
+      "name": "Think"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.toolCalculator",
+      "typeVersion": 1,
+      "position": [
+        544,
+        192
+      ],
+      "id": "991a8260-b2e0-432d-a55a-58f1d76ce591",
+      "name": "Calculator"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Get many rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many rows": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Information Extractor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Information Extractor": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Information Extractor",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Get many rows1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create a row": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many rows1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Create a row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many rows in Supabase": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get many rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Think": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculator": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "d6f172bd-bffa-4b14-bb85-87f7db28469c",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0a507061786ba49dc8002ade8b66e573007b5a771b29abea433d84304399ce4e"
+  },
+  "nodeGroups": [],
+  "id": "qZ9AlNahpHvTjN0V",
+  "tags": []
+}
